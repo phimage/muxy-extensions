@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Splash">
+  <defs>
+    <linearGradient id="sp-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F0FDFC"/>
+      <stop offset="1" stop-color="#8CEBE6"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#sp-bg)"/>
+  <svg x="36" y="28" width="184" height="184" viewBox="162 172 700 700">
+    <path fill="none" stroke="#0E7F7C" stroke-width="76" stroke-linecap="round" d="M200 717.2C270 699.2 340 699.2 398 717.2C444 733.2 560 733.2 606 717.2C670 699.2 744 699.2 824 717.2M502 711.2C500 593.2 534 471.2 604 399.2M516 711.2C544 633.2 606 567.2 700 547.2M490 711.2C466 653.2 424 621.2 364 609.2"/>
+    <circle fill="#0E7F7C" cx="684.3" cy="312.8" r="36"/>
+    <circle fill="#0E7F7C" cx="805.2" cy="522.6" r="30"/>
+    <circle fill="#0E7F7C" cx="267.2" cy="588.4" r="25"/>
+  </svg>
+</svg>

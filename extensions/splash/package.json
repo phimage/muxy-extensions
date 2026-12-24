@@ -1,0 +1,125 @@
+{
+  "name": "splash",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Serve local models with Splash and launch coding agents on them in Muxy",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/copy-manifest.mjs",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.0",
+    "tailwindcss": "^4.3.0",
+    "vite": "^7.3.5"
+  },
+  "muxy": {
+    "$schema": "https://raw.githubusercontent.com/muxy-app/muxy/main/docs/extensions/schema/manifest.schema.json",
+    "description": "Serve local models with Splash on Apple silicon and launch coding agents on them",
+    "background": "background.js",
+    "permissions": [
+      "commands:exec",
+      "storage:read",
+      "storage:write",
+      "tabs:write",
+      "panels:write"
+    ],
+    "panels": [
+      {
+        "id": "splash",
+        "title": "Splash",
+        "entry": "panel/index.html",
+        "icon": {
+          "svg": "splash.svg"
+        },
+        "position": "right",
+        "mode": "pinned",
+        "headerButtons": [
+          {
+            "id": "refresh",
+            "icon": {
+              "symbol": "arrow.clockwise"
+            },
+            "tooltip": "Refresh status",
+            "command": "splash-refresh"
+          },
+          {
+            "id": "add-server",
+            "icon": {
+              "symbol": "plus"
+            },
+            "tooltip": "Add server",
+            "command": "splash-add-server"
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "splash-toggle-panel",
+        "title": "Splash: Toggle Panel",
+        "action": {
+          "kind": "togglePanel",
+          "panel": "splash"
+        }
+      },
+      {
+        "id": "splash-refresh",
+        "title": "Splash: Refresh",
+        "subtitle": "Check servers, models, and agents again"
+      },
+      {
+        "id": "splash-add-server",
+        "title": "Splash: Add Server…",
+        "subtitle": "Add a local port to serve a model on"
+      },
+      {
+        "id": "splash-launch",
+        "title": "Splash: Serve or Launch Agent…",
+        "subtitle": "Serve a model, or launch an agent on a running server",
+        "action": {
+          "kind": "openModal",
+          "entry": "launcher/index.html",
+          "width": 480,
+          "height": 600
+        }
+      }
+    ],
+    "topbarItems": [
+      {
+        "id": "splash",
+        "icon": {
+          "svg": "splash.svg"
+        },
+        "tooltip": "Splash",
+        "command": "splash-toggle-panel"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "splash",
+        "icon": {
+          "svg": "splash.svg"
+        },
+        "side": "right",
+        "visible": false,
+        "tooltip": "Splash servers online",
+        "command": "splash-toggle-panel"
+      }
+    ],
+    "marketplace": {
+      "author": "Eric Marchand",
+      "github": "phimage",
+      "repository": "https://github.com/muxy-app/extensions",
+      "categories": [
+        "developer-tools",
+        "ai"
+      ],
+      "icon": "marketplace-icon.svg",
+      "screenshots": [
+        "screenshot-1.png"
+      ]
+    }
+  }
+}
