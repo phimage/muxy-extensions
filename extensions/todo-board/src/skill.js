@@ -23,7 +23,8 @@ async function skill_folders(muxy, project) {
   return [`${HOMES[0]}/skills`];
 }
 
-async function make_folders(muxy, path, project) {
+/** Makes a folder and those above it; without `project`, in the current one. */
+export async function make_folders(muxy, path, project) {
   const parts = path.split("/");
   for (let i = 1; i <= parts.length; i += 1) {
     const folder = parts.slice(0, i).join("/");

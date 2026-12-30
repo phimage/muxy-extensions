@@ -20,6 +20,7 @@ import {
   trailing_blanks,
   width,
 } from "./line.js";
+import { block_lines, read_block } from "./block.js";
 import { replace_meta } from "./meta.js";
 import { done_lane, find_card, is_done, parse_board, write_board } from "./parse.js";
 
@@ -482,6 +483,19 @@ export function set_complete(board, laneID, on) {
       lane.intro = lane.intro.filter((line) => !is_complete_marker(line.text));
     }
     lane.complete = on;
+    return true;
+  });
+}
+
+/** Writes a lane's launch settings comment under its heading; without `entries`, removes it. */
+export function set_launch(board, laneID, entries) {
+  return change(board, (draft) => {
+    const lane = draft.lanes.find((candidate) => candidate.id === laneID);
+    if (!lane?.heading) return false;
+    const block = read_block(lane.intro);
+    if (!block && !entries) return false;
+    const lines = entries ? block_lines(entries).map((text) => ({ text, eol: "" })) : [];
+    lane.intro.splice(block?.start ?? 0, block?.count ?? 0, ...lines);
     return true;
   });
 }

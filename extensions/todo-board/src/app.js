@@ -14,6 +14,7 @@ import {
   set_card_text,
   set_complete,
   set_done,
+  set_launch,
   set_subtask_text,
   toggle_subtask,
 } from "./board/edit.js";
@@ -23,6 +24,10 @@ import { details_sheet } from "./details.js";
 import { h } from "./dom.js";
 import { follow, has_draft, open_editor } from "./editor.js";
 import { concerns, default_path, each_markdown_file, project_files } from "./files.js";
+import { launch_config, toggled_entries } from "./launch/config.js";
+import { DELAY_MS, LaunchQueue } from "./launch/queue.js";
+import { render_task } from "./launch/task.js";
+import { is_ready, start_task } from "./launch/terminal.js";
 import { close_menu, menu_is_open, open_menu } from "./menu.js";
 import { chips, count, title as card_title } from "./parts.js";
 import skill from "../skill/SKILL.md?raw";
@@ -40,6 +45,10 @@ const TOAST_MS = 6000;
 
 const file_key = (project) => `file:${project}`;
 const view_key = (project) => `view:${project}`;
+const jobs_key = (project, path) => `jobs:${project}:${path}`;
+const trust_key = (project) => `trust:${project}`;
+
+const JOB_LABELS = { pending: "Starting…", queued: "Queued", starting: "Starting…", running: "Running", failed: "Failed" };
 
 export class App {
   constructor(root, muxy) {
@@ -47,6 +56,9 @@ export class App {
     this.muxy = muxy;
     this.project = null;
     this.store = null;
+    // The cards agents work on, and the extension's settings for that.
+    this.launches = null;
+    this.settings = {};
     this.editor = null;
     // A draft whose card or lane went away from the file.
     this.lost = null;
@@ -78,6 +90,9 @@ export class App {
     });
     muxy.events.subscribe("project.switched", ({ projectID }) => void this.open_project(projectID));
     muxy.events.subscribe("worktree.switched", ({ projectID }) => void this.open_project(projectID));
+    muxy.events.subscribe("tab.closed", ({ tabID }) => this.launches?.tab_closed(tabID));
+    muxy.events.subscribe("agent.status", () => void this.launches?.pump());
+    muxy.events.subscribe("settings.changed", () => void this.load_settings());
     // Catches what a file watcher missed while the panel was out of sight.
     muxy.onFocus((focused) => focused && void this.store?.refresh());
     document.addEventListener("visibilitychange", () => {
@@ -98,6 +113,7 @@ export class App {
     }
 
     this.render();
+    await this.load_settings();
     const projects = await muxy.projects.list();
     await this.open_project(projects.find((project) => project.isActive)?.id ?? null);
   }
@@ -109,6 +125,8 @@ export class App {
     const dropped = this.store && !this.store.saving && (this.store.dirty || has_draft(this.editor) || this.drafts.size) ? this.store.path : null;
     this.project = project;
     this.store = null;
+    this.launches?.close();
+    this.launches = null;
     this.close_editor();
     this.lost = null;
     this.reset_selection();
@@ -123,16 +141,19 @@ export class App {
     if (opening === this.opening) await this.open_file(path);
   }
 
-  open_file(path) {
+  async open_file(path) {
     this.opening += 1;
     const store = new BoardStore(project_files(this.muxy, this.project), path, () => {
       if (this.store === store) this.on_change();
     });
     this.store = store;
+    this.launches?.close();
+    this.launches = this.launch_queue(store);
     this.close_editor();
     this.reset_selection();
     this.render();
-    return store.refresh();
+    await store.refresh();
+    await this.restore_launches(store);
   }
 
   async choose_file() {
@@ -187,6 +208,7 @@ export class App {
       this.editor = editor;
       this.lost = lost ?? this.lost;
       this.follow_board();
+      if (this.store.board) this.launches.follow(this.store.board);
     }
     this.render();
   }
@@ -329,7 +351,10 @@ export class App {
     const lane = this.store.board.lanes.find((candidate) => candidate.id === laneID);
     if (!lane) return;
     const index = this.slot_index(lane, slot, card);
-    if (this.edit((board) => move_card(board, card, laneID, index)) && this.cursor === card) this.select(card, laneID);
+    const from = find_card(this.store.board, card)?.lane;
+    if (!this.edit((board) => move_card(board, card, laneID, index))) return;
+    if (this.cursor === card) this.select(card, laneID);
+    if (from && from.id !== laneID) this.arrived(card, laneID, from.title);
   }
 
   toggle(id) {
@@ -371,13 +396,13 @@ export class App {
     this.render();
   }
 
-  show_toast(text) {
+  show_toast(text, { label = "Undo", action = () => this.travel("undo"), card = null, time = TOAST_MS } = {}) {
     this.clear_toast();
-    const toast = { text };
+    const toast = { text, label, action, card };
     toast.timer = setTimeout(() => {
       this.toast = null;
       this.render();
-    }, TOAST_MS);
+    }, time);
     this.toast = toast;
     this.render();
   }
@@ -432,6 +457,156 @@ export class App {
 
   flush_drafts() {
     for (const key of [...this.drafts.keys()]) this.commit_draft(key);
+  }
+
+  // ---- Launching agents -------------------------------------------------------
+
+  async load_settings() {
+    try {
+      this.settings = (await this.muxy.settings.all()) ?? {};
+    } catch (error) {
+      console.warn(`settings: ${error?.message ?? error}`);
+    }
+    this.render();
+  }
+
+  launch_config(laneID) {
+    const board = this.store?.board;
+    const lane = board?.lanes.find((candidate) => candidate.id === laneID);
+    return lane ? launch_config(this.settings, board, lane) : null;
+  }
+
+  launch_queue(store) {
+    const { project } = this;
+    let saved = null;
+    const queue = new LaunchQueue({
+      config: (lane) => (this.store === store ? this.launch_config(lane) : null),
+      start: (job, config, slot, tab) => this.start_agent(store, project, job, config, slot, tab),
+      ready: (tab) => is_ready(this.muxy, tab),
+      on_change: (failed) => {
+        if (this.store !== store) return;
+        if (failed) this.notice = `No agent was started: ${failed.error}`;
+        const { toast } = this;
+        if (toast?.card != null && queue.job(toast.card)?.state !== "pending") this.clear_toast();
+        // Before what was stored is read back, there is nothing newer to store.
+        if (store.board && queue.restored) {
+          const state = queue.save(store.board);
+          const text = JSON.stringify(state);
+          if (text !== saved) {
+            saved = text;
+            const key = jobs_key(project, store.path);
+            void (state ? this.muxy.storage.set(key, state) : this.muxy.storage.delete(key)).catch((error) => console.warn(String(error)));
+          }
+        }
+        this.render();
+      },
+    });
+    queue.restored = false;
+    return queue;
+  }
+
+  /** Picks up the cards that were running or waiting when the panel closed. */
+  async restore_launches(store) {
+    const { launches, project } = this;
+    if (this.store !== store) return;
+    const saved = await this.muxy.storage.get(jobs_key(project, store.path)).catch(() => null);
+    const panes = saved ? await this.muxy.panes.list().catch(() => []) : [];
+    if (this.store !== store) return;
+    launches.restored = true;
+    if (saved && store.board) launches.restore(saved, store.board, new Set(panes.map((pane) => pane.tabID)));
+  }
+
+  /** Launches an agent on a card the user moved to a lane that does so. */
+  arrived(card, laneID, from) {
+    const config = this.launch_config(laneID);
+    if (!config?.on || find_card(this.store.board, card)?.lane.id !== laneID) return;
+    if (config.error) {
+      this.notice = `No agent was started: ${config.error}`;
+      this.render();
+      return;
+    }
+    this.launches.arrive(card, laneID, from);
+    const text = find_card(this.store.board, card).card.text.trim();
+    this.show_toast(`An agent starts on “${text}” in ${DELAY_MS / 1000} seconds`, {
+      label: "Cancel",
+      action: () => this.launches.drop(card),
+      card,
+      time: DELAY_MS,
+    });
+  }
+
+  /** Whether the user agrees to what the file wants run or asked. Remembered per project. */
+  async trusts(project, path, sensitive) {
+    if (sensitive === null) return true;
+    const known = await this.muxy.storage.get(trust_key(project)).catch(() => null);
+    const agreed = Array.isArray(known) ? known : [];
+    if (agreed.includes(sensitive)) return true;
+    const answer = await this.muxy.dialog.confirm({
+      title: "Start agents as this file says?",
+      message: `${path} sets how agents are started:\n\n${sensitive}`,
+      buttons: ["Allow", "Cancel"],
+      default: "Cancel",
+      cancel: "Cancel",
+      style: "warning",
+    });
+    if (answer !== "Allow") return false;
+    await this.muxy.storage.set(trust_key(project), [...agreed, sensitive]).catch((error) => console.warn(String(error)));
+    return true;
+  }
+
+  async start_agent(store, projectID, job, config, slot, tab) {
+    if (!(await this.trusts(projectID, store.path, config.sensitive))) return null;
+    await store.saving;
+    if (store.dirty) throw new Error(`${store.path} has changes that are not saved.`);
+    const project = (await this.muxy.projects.list()).find((candidate) => candidate.id === projectID);
+    // A terminal opens in the current project, whichever that is by now.
+    if (!project?.isActive || this.store !== store) throw new Error("another project was opened.");
+    const found = find_card(store.board, job.card);
+    if (found?.lane.id !== job.lane) return null;
+    const texts = render_task({ board: store.board, card: found.card, from: job.from, to: found.lane.title, path: store.path, project, prompt: config.prompt });
+    return start_task(this.muxy, { config, slot, tab, texts });
+  }
+
+  show_agent(card) {
+    const tab = this.launches.job(card)?.tab;
+    if (!tab) return;
+    void this.muxy.tabs.switchTo(tab).catch((error) => {
+      this.notice = `Couldn’t show the agent’s terminal: ${error?.message ?? error}`;
+      this.render();
+    });
+  }
+
+  launch_items(card, lane) {
+    const job = this.launches.job(card);
+    const drop = () => this.launches.drop(card);
+    if (job?.state === "pending" || job?.state === "queued") return [{ label: "Cancel agent", action: drop }];
+    if (job?.state === "starting") return [];
+    if (job?.state === "running") {
+      return [
+        { label: "Go to agent", action: () => this.show_agent(card) },
+        { label: "Stop waiting for agent", action: drop },
+      ];
+    }
+    return [{ label: "Start agent", action: () => this.launches.arrive(card, lane, job?.from ?? null, { delay: 0, manual: true }) }];
+  }
+
+  job_chip(card) {
+    const job = this.launches?.job(card);
+    if (!job) return null;
+    const running = job.state === "running";
+    const hint = { queued: "Waits for the cards before it", running: "Go to the agent’s terminal", failed: job.error }[job.state];
+    return h(
+      "span",
+      { class: `mx-badge chip job ${job.state}`, title: hint, ...(running ? { ...pressable(() => this.show_agent(card)), "data-key": `job-${card}` } : {}) },
+      JOB_LABELS[job.state],
+    );
+  }
+
+  toggle_launch(id) {
+    const { board } = this.store;
+    const lane = board.lanes.find((candidate) => candidate.id === id);
+    const entries = toggled_entries(this.settings, board, lane, !this.launch_config(id).on);
+    this.edit((draft) => set_launch(draft, id, entries));
   }
 
   // ---- View -------------------------------------------------------------------
@@ -516,6 +691,7 @@ export class App {
       null,
       ...this.move_items(id),
       null,
+      ...this.launch_items(id, lane.id),
       { label: "Copy as Markdown", action: () => void this.copy(`- [${is_done(card) ? "x" : " "}] ${card.text}`) },
       { label: "Delete", danger: true, action: () => this.delete_card(id) },
     ]);
@@ -544,6 +720,11 @@ export class App {
           label: "Done lane",
           checked: lane.complete,
           action: () => this.edit((board) => set_complete(board, id, !lane.complete)),
+        },
+        lane.title !== null && {
+          label: "Launch agent on arrival",
+          checked: this.launch_config(id).on,
+          action: () => this.toggle_launch(id),
         },
         null,
         { label: "Delete lane", danger: true, action: () => this.delete_lane(id) },
@@ -761,7 +942,7 @@ export class App {
       "div",
       { class: "toast", role: "status" },
       h("span", { class: "toast-text" }, this.toast.text),
-      h("button", { class: "mx-btn", type: "button", onclick: () => this.travel("undo") }, "Undo"),
+      h("button", { class: "mx-btn", type: "button", onclick: this.toast.action }, this.toast.label),
     );
   }
 
@@ -1098,7 +1279,7 @@ export class App {
           icon(MORE, { size: 12 }),
         ),
       ),
-      chips(card, Boolean(body)),
+      chips(card, Boolean(body), this.job_chip(card.id)),
       body && h("p", { class: "notes" }, body),
       tasks.length > 0 && h("ul", { class: "subtasks" }, tasks.map((task, index) => this.subtask(card, task, index))),
       is_editing("add-subtask") && this.field("Subtask"),

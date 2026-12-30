@@ -45,11 +45,13 @@ export function due_chip(due) {
   return h("span", { class: `mx-badge chip due ${urgency}`, title: `Due ${due}` }, text);
 }
 
-export function chips(card, has_notes) {
+/** A card's chips, `first` before the others. */
+export function chips(card, has_notes, first = null) {
   const { tags, due } = read_meta(card.text);
   const tasks = subtasks(card);
   const done = tasks.filter((task) => task.done).length;
   const list = [
+    first,
     ...tags.map((tag) => h("span", { class: "mx-badge chip tag" }, `#${tag}`)),
     due && due_chip(due),
     tasks.length > 0 && h("span", { class: "mx-badge chip", title: "Subtasks done" }, `${done}/${tasks.length}`),

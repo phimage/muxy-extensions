@@ -2,7 +2,7 @@
   "name": "todo-board",
   "private": true,
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "scripts": {
     "build": "vite build && node -e \"require('fs').copyFileSync('package.json','dist/package.json')\"",
@@ -28,8 +28,11 @@
       }
     ],
     "events": [
+      "agent.status",
       "file.changed",
       "project.switched",
+      "settings.changed",
+      "tab.closed",
       "worktree.switched"
     ],
     "marketplace": {
@@ -56,13 +59,60 @@
       }
     ],
     "permissions": [
+      "agents:read",
       "files:read",
       "files:write",
       "panels:write",
+      "panes:read",
+      "panes:write",
       "projects:read",
       "storage:read",
       "storage:write",
       "tabs:write"
+    ],
+    "settings": [
+      {
+        "key": "lanes",
+        "title": "Lanes that launch an agent",
+        "description": "Lane titles separated by commas, such as Doing. Moving a card there starts an agent on it. A TODO.md can override every setting here; see the README.",
+        "type": "string",
+        "defaultValue": ""
+      },
+      {
+        "key": "run",
+        "title": "How agents run",
+        "description": "queue: one card at a time, each in a new terminal. parallel: a new terminal per card at once. shared: one terminal per lane, given one card after the other. off: never.",
+        "type": "string",
+        "defaultValue": "queue"
+      },
+      {
+        "key": "limit",
+        "title": "Most agents at once",
+        "description": "Per lane, with parallel. 0 is no limit.",
+        "type": "number",
+        "defaultValue": 0
+      },
+      {
+        "key": "agent",
+        "title": "Agent",
+        "description": "claude, codex, opencode, copilot, cursor-agent, droid, pi, omp or antigravity.",
+        "type": "string",
+        "defaultValue": "claude"
+      },
+      {
+        "key": "command",
+        "title": "Command instead of an agent",
+        "description": "A shell command to run for each card. {task} is a Markdown file with the prompt, {json} a file with the card's details, {slot} their number.",
+        "type": "string",
+        "defaultValue": ""
+      },
+      {
+        "key": "prompt",
+        "title": "Prompt",
+        "description": "Can use {card}, {title}, {notes}, {subtasks}, {tags}, {due}, {file}, {from}, {to}, {done} and {project}. Empty asks the agent to do the card, then move it to the done lane.",
+        "type": "string",
+        "defaultValue": ""
+      }
     ],
     "topbarItems": [
       {

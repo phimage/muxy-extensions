@@ -23,6 +23,8 @@ editors working on the same file keep working.
   pick by clicking the file name. The file, view and hidden cards are
   remembered per project.
 - Follows the file: what an agent changes in it shows up on the board.
+- [Starts an AI agent](#launching-agents) on a card when you move it to a lane
+  you chose, in a terminal of the project.
 
 Toggle the panel from the top bar or with `Ctrl+Opt+B`.
 
@@ -40,6 +42,56 @@ Toggle the panel from the top bar or with `Ctrl+Opt+B`.
 | `c`, `f` | Done lane on or off, fold lane |
 | `/`, `.`, `v`, `Esc` | Filter, hide done, board or list, clear |
 | `Cmd+Z`, `Shift+Cmd+Z`, `Cmd+C` | Undo, redo, copy card |
+
+## Launching agents
+
+Moving a card to a lane can start an agent on it in a Muxy terminal. It is off
+until you choose the lanes: tick **Launch agent on arrival** in a lane's menu, or
+name them in **Settings → Extensions → TODO Board**. You have 5 seconds to cancel.
+**Start agent** in a card's menu starts one anywhere.
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| `lanes` | Titles of the lanes that launch, separated by commas | none |
+| `run` | `queue`: one card at a time, each in a new terminal<br>`parallel`: a new terminal for each card at once<br>`shared`: one terminal per lane, given one card after the other<br>`off` | `queue` |
+| `limit` | Most agents at once per lane, with `parallel`; 0 is no limit | `0` |
+| `agent` | `claude`, `codex`, `opencode`, `copilot`, `cursor-agent`, `droid`, `pi`, `omp` (Oh My Pi) or `antigravity`. It has to be installed. For another, use `command` | `claude` |
+| `command` | A shell command to run instead of an agent | |
+| `prompt` | What to ask, on one line | do the card, then move it to the done lane |
+
+A comment in the task file overrides them: above the first lane for the whole
+file, under a lane's heading for that lane, which it also turns on.
+
+```markdown
+## Doing
+<!-- todo-board
+run: parallel
+limit: 3
+prompt: Fix this, then run the tests. {card}
+-->
+```
+
+- A **prompt** can use `{card}` (its Markdown), `{title}`, `{notes}`,
+  `{subtasks}`, `{tags}`, `{due}`, `{file}` (the board's full path), `{from}` and
+  `{to}` (lanes), `{done}` (the done lane) and `{project}` (its folder).
+- A **command** can use `{task}`, a Markdown file with the prompt, `{json}`, a
+  file with all of the above, and `{slot}`, the number in their names. They are
+  written to `.todo-board/`, which git ignores. Text of a card is never put in a
+  command, where a shell could run it.
+- When a file sets `agent`, `command` or `prompt`, you are shown them and asked
+  before they are first used, and again when they change.
+- A card counts as finished when it leaves the lane, whether the agent or you
+  move it, or when its terminal closes. Then the next one starts. If an agent
+  forgets, choose **Stop waiting for agent** in the card's menu.
+- A `shared` agent gets its next card once no agent in the folder is working or
+  asking something, so that a question is never answered by mistake.
+- Only moving a card on the board launches. Undo, ticking a card, and changes
+  made to the file elsewhere don't.
+- Cards that wait only start while the panel is open. They are kept until then.
+- Agents running in parallel share the project's folder.
+
+Muxy asks before it runs a command, types into a terminal or writes a file;
+choose **Allow & Remember** to be asked only once for each.
 
 ## Agent skill
 
@@ -101,10 +153,12 @@ and the write can still be missed.
 | Permission | Why |
 | --- | --- |
 | `files:read` | Read the task file, notice changes to it, and list the project's Markdown files. |
-| `files:write` | Install the agent skill, and save your changes to the task file. Muxy asks first; choose **Allow & Remember** to be asked only once. |
+| `files:write` | Save your changes to the task file, install the agent skill, and write an agent's task to `.todo-board/`. Muxy asks first; choose **Allow & Remember** to be asked only once. |
 | `projects:read` | Know which project is open. |
 | `storage:read`, `storage:write` | Remember each project’s file and view. |
-| `tabs:write` | Open the file in the Files extension’s editor, from the board menu. |
+| `agents:read` | Wait until a shared agent is idle before giving it the next task. |
+| `tabs:write` | Open the terminals agents run in, and the file in the Files extension’s editor. |
+| `panes:read`, `panes:write` | Find a shared agent’s terminal and type its next task into it. |
 | `panels:write` | Show the panel. |
 
 ## Development
@@ -117,4 +171,5 @@ npm run build
 
 - `src/board/` reads, edits and writes the format. It has no DOM dependency.
 - `src/store.js` keeps a board in step with its file and handles conflicts.
+- `src/launch/` decides which agents start, and starts them.
 - `src/app.js` draws the panel.

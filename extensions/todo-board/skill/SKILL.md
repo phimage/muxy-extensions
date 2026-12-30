@@ -29,7 +29,7 @@ description: Read and edit the project's TODO.md kanban board. Use when adding, 
 ## Editing
 
 - The user may be changing the board: read the file again just before each edit.
-- Change only the lines concerned. Keep other text, frontmatter, code blocks and any `%% kanban:settings` block as they are.
+- Change only the lines concerned. Keep other text, frontmatter, code blocks, `<!-- todo-board … -->` comments and any `%% kanban:settings` block as they are.
 - To finish a task, tick it **and** move it to the top of the done lane. To reopen it, untick it and move it out.
 - Move a card together with all its indented lines.
 - Reuse the lanes that exist; don't add or rename lanes unless asked.
